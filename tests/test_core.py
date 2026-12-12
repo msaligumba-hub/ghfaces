@@ -230,3 +230,18 @@ def test_missing_models_stop_the_scan_without_marking_photos(lib, tmp_path):
     with pytest.raises(RuntimeError):
         scanner.full_scan(lib, broken, threading.Event(), lambda *a: None)
     assert lib.counts()["scanned"] == 0          # the photo will be scanned once the models are back
+
+
+def test_update_check(monkeypatch):
+    import json as _json
+    from ghfaces import updater
+    good = "https://github.com/msaligumba-hub/ghfaces/releases/download/v1.2.0/GHFaces-Setup-1.2.0.exe"
+    release = {"tag_name": "v1.2.0", "body": "New: something.\n\n**Windows:** download GHFaces-Setup-1.2.0.exe below",
+               "assets": [{"name": "GHFaces-Setup-1.2.0.exe", "browser_download_url": good, "size": 5}]}
+    monkeypatch.setattr(updater, "_get", lambda url, timeout=15: _json.dumps(release).encode())
+    info = updater.check("1.1.0")
+    assert info["version"] == "1.2.0" and info["url"] == good
+    assert updater.clean_notes(info["notes"]) == "New: something."
+    assert updater.check("1.2.0") is None and updater.check("1.10.0") is None
+    release["assets"][0]["browser_download_url"] = "https://evil.example/GHFaces-Setup.exe"
+    assert updater.check("1.1.0") is None

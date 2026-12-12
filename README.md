@@ -20,6 +20,7 @@ Finds the people in your photos and keeps an album for each person, on your own 
 3. Open **People** and double-click a person to see every photo they're in. Pick **Show photos with: Ana and Ben** to find photos of two people together.
 4. Fix mistakes from a person's **Faces** tab (**Not Ana**, **Move to another person**), and answer **Is this Ana?** for faces GH Faces isn't sure about.
 5. Add new photos to your folders any time and press **Scan for new photos** (F5).
+6. **Check for updates** at the top right looks for a new version on this GitHub page. GH Faces also checks when it opens and every few hours; when one is out, the button turns green and reads **Update to …**. One click downloads it, installs it and reopens GH Faces with your names and albums kept.
 
 Right-click a photo for **Show in folder** and **Copy file location**.
 

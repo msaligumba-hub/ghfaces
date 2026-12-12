@@ -111,6 +111,7 @@ def shot(win, name):
 
 def test_whole_flow(env):
     photos, main_window = env
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     win = main_window.MainWindow()
@@ -222,4 +223,42 @@ def test_whole_flow(env):
     win.nav.setCurrentRow(3)
     app.processEvents()
     shot(win, "7-folders")
+
+    # Check for updates: with nothing newer, the button says so
+    from ghfaces import config, updater
+    from PySide6.QtWidgets import QMessageBox
+    assert win.btn_update.isVisible() and win.btn_update.text() == "Check for updates"
+    seen = {}
+
+    def answer_box(button_text):
+        box = QApplication.activeModalWidget()
+        if not isinstance(box, QMessageBox):
+            return QTimer.singleShot(100, lambda: answer_box(button_text))
+        seen["text"] = box.text() + "\n" + box.informativeText()
+        seen["buttons"] = [b.text() for b in box.buttons()]
+        out = os.environ.get("SCREENS_DIR")
+        if out:
+            box.grab().save(str(Path(out) / "9-update.png"))
+        for b in box.buttons():
+            if b.text() == button_text:
+                b.click()
+
+    updater.check = lambda current=config.APP_VERSION: None
+    QTimer.singleShot(100, lambda: answer_box("OK"))
+    win.btn_update.click()
+    wait(app, lambda: "latest version" in seen.get("text", ""), 10)
+
+    # a newer version on GitHub: the button turns into "Update to …" and offers it
+    seen.clear()
+    updater.check = lambda current=config.APP_VERSION: {
+        "version": "9.9.9", "size": 1, "url": "https://github.com/msaligumba-hub/ghfaces/releases/download/v9.9.9/x.exe",
+        "notes": "New: a faster scan.\n\n**Windows:** download GHFaces-Setup-9.9.9.exe below and run it."}
+    QTimer.singleShot(100, lambda: answer_box("Later"))
+    win.btn_update.click()
+    wait(app, lambda: "buttons" in seen, 10)
+    app.processEvents()
+    assert win.btn_update.text() == "⬆ Update to 9.9.9"
+    assert "a faster scan" in seen["text"] and "download GHFaces-Setup" not in seen["text"]
+    assert seen["buttons"][:2] == ["Update now", "Later"]
+    shot(win, "10-update-button")
     win.close()

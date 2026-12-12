@@ -1,8 +1,9 @@
 """Checking GitHub for a newer GH Faces and installing it.
 
 The only thing GH Faces ever asks the internet for: "what is the latest
-version?" from GitHub. No photos, faces or names are sent. It can be
-switched off in the Help menu.
+version?" from GitHub. No photos, faces or names are sent. The automatic
+check can be switched off in the Help menu; the Check for updates button
+always works.
 """
 from __future__ import annotations
 
@@ -29,6 +30,13 @@ def _get(url: str, timeout: float = 15) -> bytes:
                                                "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+def clean_notes(text: str) -> str:
+    """The release notes as plain text, without the download line meant for the web page."""
+    lines = [ln for ln in text.splitlines() if "download GHFaces-Setup" not in ln]
+    out = re.sub(r"[*_`#]+", "", "\n".join(lines)).strip()
+    return out[:800]
 
 
 def check(current: str = config.APP_VERSION) -> dict | None:

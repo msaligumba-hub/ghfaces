@@ -53,15 +53,14 @@ class Job(QThread):
 
 
 class UpdateCheck(QThread):
-    found = Signal(dict)
+    """Asks GitHub for the latest GH Faces release in the background."""
+    done = Signal(object, str)      # (info or None, error text)
 
     def run(self):
         try:
-            info = updater.check()
-            if info:
-                self.found.emit(info)
-        except Exception:
-            pass   # offline, or no release yet: say nothing
+            self.done.emit(updater.check(), "")
+        except Exception as e:      # offline, or GitHub not reachable
+            self.done.emit(None, str(e) or e.__class__.__name__)
 
 
 class MainWindow(QMainWindow):
@@ -101,11 +100,11 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
-        self.btn_update = QPushButton("")
-        self.btn_update.setVisible(False)
-        self.btn_update.clicked.connect(self.install_update)
+        self.btn_update = QPushButton("Check for updates")
+        self.btn_update.setToolTip(f"You have GH Faces {config.APP_VERSION}. "
+                                   "Updates come from the GH Faces page on GitHub.")
+        self.btn_update.clicked.connect(self._update_button)
         self.act_update = tb.addWidget(self.btn_update)
-        self.act_update.setVisible(False)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Find a person…")
         self.search.setClearButtonEnabled(True)
@@ -126,7 +125,7 @@ class MainWindow(QMainWindow):
         self.act_auto_update = QAction("Check for updates when GH Faces starts", self, checkable=True)
         self.act_auto_update.setChecked(bool(self.settings.get("check_updates", True)))
         self.act_auto_update.toggled.connect(self._toggle_updates)
-        h.addAction("Check for updates now", lambda: self.check_updates(manual=True))
+        h.addAction("Check for updates", lambda: self.check_updates(manual=True))
         h.addAction(self.act_auto_update)
         h.addSeparator()
         h.addAction("About GH Faces and your privacy", self.about)
@@ -191,8 +190,13 @@ class MainWindow(QMainWindow):
         else:
             self.nav.setCurrentRow(0 if self.lib.counts()["people"] else 1)
             self.status(self._summary())
-        if self.settings.get("check_updates", True):
-            QTimer.singleShot(3000, self.check_updates)
+        # look for a new version when GH Faces opens, and every few hours while it stays open
+        self._uc: UpdateCheck | None = None
+        self.update_timer = QTimer(self)
+        self.update_timer.setInterval(6 * 60 * 60 * 1000)
+        self.update_timer.timeout.connect(self._auto_check)
+        self.update_timer.start()
+        QTimer.singleShot(3000, self._auto_check)
 
     # ------------------------------------------------------------ navigation
     def _nav(self, row: int) -> None:
@@ -423,35 +427,73 @@ class MainWindow(QMainWindow):
         self.settings["check_updates"] = on
         config.save_settings(self.settings)
 
+    def _auto_check(self) -> None:
+        if self.settings.get("check_updates", True):
+            self.check_updates(manual=False)
+
+    def _update_button(self) -> None:
+        if self.update_info:
+            self.install_update()
+        else:
+            self.check_updates(manual=True)
+
     def check_updates(self, manual: bool = False) -> None:
-        if manual:
-            try:
-                info = updater.check()
-            except Exception as e:
-                QMessageBox.information(self, "Updates", f"Couldn't check for updates right now.\n\n{e}")
-                return
-            if not info:
-                QMessageBox.information(self, "Updates", f"You have the latest version ({config.APP_VERSION}).")
-                return
-            self._update_found(info)
+        """Ask GitHub for a newer version without freezing the window."""
+        if self._uc is not None and self._uc.isRunning():
             return
+        if manual:
+            self.btn_update.setEnabled(False)
+            self.btn_update.setText("Checking for updates…")
         self._uc = UpdateCheck(self)
-        self._uc.found.connect(self._update_found)
+        self._uc.done.connect(lambda info, err: self._update_checked(info, err, manual))
         self._uc.start()
+
+    def _update_checked(self, info: dict | None, err: str, manual: bool) -> None:
+        self.btn_update.setEnabled(True)
+        if info:
+            self._update_found(info)
+            if manual or self.settings.get("skipped_version") != info["version"]:
+                self.install_update(asked_by_user=manual)
+            return
+        self.btn_update.setText("Check for updates")
+        if not manual:
+            return
+        if err:
+            QMessageBox.information(self, "Updates", "GH Faces couldn't reach GitHub to check for updates. "
+                                    f"Please check your internet connection and try again.\n\n({err})")
+        else:
+            QMessageBox.information(self, "Updates", f"You have the latest version, GH Faces {config.APP_VERSION}.")
 
     def _update_found(self, info: dict) -> None:
         self.update_info = info
         self.btn_update.setText(f"⬆ Update to {info['version']}")
-        self.btn_update.setVisible(True)
-        self.act_update.setVisible(True)
+        self.btn_update.setToolTip(f"GH Faces {info['version']} is ready to install. You have {config.APP_VERSION}.")
+        self.btn_update.setStyleSheet("QPushButton { font-weight: bold; color: white; background: #1f7a5a; "
+                                      "border-radius: 4px; padding: 4px 12px; }")
+        self.status(f"GH Faces {info['version']} is available. Click “Update to {info['version']}” to install it.")
 
-    def install_update(self) -> None:
+    def install_update(self, asked_by_user: bool = True) -> None:
         info = self.update_info
         if not info:
             return
-        notes = (info.get("notes") or "").strip()
-        if not confirm(self, "Update GH Faces", f"Install GH Faces {info['version']} now?\n\n{notes[:800]}\n\n"
-                       "GH Faces will close, update and open again. Your names and faces are kept.", "Update"):
+        box = QMessageBox(self)
+        box.setWindowTitle("Update GH Faces")
+        box.setIcon(QMessageBox.Information)
+        box.setText(f"<b>GH Faces {info['version']} is available.</b> You have {config.APP_VERSION}.")
+        notes = updater.clean_notes(info.get("notes") or "")
+        box.setInformativeText((f"{notes}\n\n" if notes else "") +
+                               "GH Faces will close, install the update and open again. "
+                               "Your names, albums and photos are kept.")
+        b_now = box.addButton("Update now", QMessageBox.AcceptRole)
+        box.addButton("Later", QMessageBox.RejectRole)
+        b_skip = None if asked_by_user else box.addButton("Skip this version", QMessageBox.DestructiveRole)
+        box.setDefaultButton(b_now)
+        box.exec()
+        if b_skip is not None and box.clickedButton() is b_skip:
+            self.settings["skipped_version"] = info["version"]
+            config.save_settings(self.settings)
+            return
+        if box.clickedButton() is not b_now:
             return
         if self.job and self.job.isRunning():
             self.job.stop.set()
@@ -497,6 +539,8 @@ class MainWindow(QMainWindow):
         if self.job and self.job.isRunning():
             self.job.stop.set()
             self.job.wait(20000)
+        if self._uc is not None and self._uc.isRunning():
+            self._uc.wait(12000)
         self.settings["window"] = bytes(self.saveGeometry()).hex()
         config.save_settings(self.settings)
         self.lib.close()
