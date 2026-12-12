@@ -74,13 +74,19 @@ jobs:
 
       - name: Try the installer silently, then the installed app
         shell: pwsh
+        timeout-minutes: 15
         run: |
           $v = "${{ steps.v.outputs.version }}"
-          $p = Start-Process -FilePath "dist\GHFaces-Setup-$v.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          # The installer reopens GH Faces when it finishes (as it does for an update),
+          # so wait for the installer process alone, not for the app it starts.
+          $p = Start-Process -FilePath "dist\GHFaces-Setup-$v.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
+          if (-not $p.WaitForExit(300000)) { Write-Error "installer did not finish"; exit 1 }
+          Start-Sleep -Seconds 5
           if ($p.ExitCode -ne 0) { Write-Error "installer failed ($($p.ExitCode))"; exit 1 }
           Get-Process "GH Faces" -ErrorAction SilentlyContinue | Stop-Process -Force
           $exe = "$env:LOCALAPPDATA\Programs\GH Faces\GH Faces.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList "--selftest","tests\faces\Aaron_Tippin_0001.jpg","installed.json" -Wait -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest","tests\faces\Aaron_Tippin_0001.jpg","installed.json" -PassThru
+          if (-not $p.WaitForExit(300000)) { Write-Error "installed app self-test did not finish"; exit 1 }
           $j = Get-Content installed.json -Raw | ConvertFrom-Json
           if ($p.ExitCode -ne 0 -or -not $j.ok -or $j.faces -lt 1) { Write-Error "installed app self-test failed"; exit 1 }
           "Installed app found $($j.faces) face(s)."
