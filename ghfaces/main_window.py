@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QLis
 
 from . import config, engine, scanner, updater
 from .db import Library
+from .drives import DrivePicker
 from .pages import FoldersPage, HiddenPage, PeoplePage, PersonPage, UnnamedPage, WelcomePage
 from .ui_common import ThumbCache, ask_person, confirm, open_file
 
@@ -92,7 +93,10 @@ class MainWindow(QMainWindow):
         self.act_scan = QAction(st.standardIcon(QStyle.SP_BrowserReload), "Scan for new photos", self)
         self.act_scan.setShortcut(QKeySequence("F5"))
         self.act_scan.triggered.connect(self.start_scan)
+        self.act_drive = QAction(st.standardIcon(QStyle.SP_DriveHDIcon), "Scan a whole drive", self)
+        self.act_drive.triggered.connect(self.add_drive)
         tb.addAction(self.act_add)
+        tb.addAction(self.act_drive)
         tb.addAction(self.act_scan)
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
@@ -112,6 +116,7 @@ class MainWindow(QMainWindow):
         # ---- menu
         m = self.menuBar().addMenu("&File")
         m.addAction(self.act_add)
+        m.addAction(self.act_drive)
         m.addAction(self.act_scan)
         m.addSeparator()
         m.addAction("Open the GH Faces data folder", lambda: open_file(str(config.DATA_DIR)))
@@ -148,6 +153,7 @@ class MainWindow(QMainWindow):
 
         self.welcome = WelcomePage()
         self.welcome.add_folder.connect(self.add_folder)
+        self.welcome.add_drive.connect(self.add_drive)
         self.people = PeoplePage(self)
         self.person = PersonPage(self)
         self.unnamed = UnnamedPage(self)
@@ -239,11 +245,19 @@ class MainWindow(QMainWindow):
     def add_folder(self) -> None:
         start = self.lib.folders()[0]["path"] if self.lib.folders() else str(Path.home() / "Pictures")
         path = QFileDialog.getExistingDirectory(self, "Choose a folder with photos", start)
-        if not path:
+        if path:
+            self._add_path(path, "Add folder")
+
+    def add_drive(self) -> None:
+        dlg = DrivePicker(self)
+        if dlg.exec() != DrivePicker.Accepted or not dlg.chosen():
             return
+        self._add_path(dlg.chosen(), "Scan a whole drive")
+
+    def _add_path(self, path: str, title: str) -> None:
         fid, msg = self.lib.add_folder(path)
         if fid is None:
-            QMessageBox.information(self, "Add folder", msg)
+            QMessageBox.information(self, title, msg)
             return
         self.nav.setEnabled(True)
         if self.stack.currentWidget() is self.welcome:

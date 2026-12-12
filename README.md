@@ -14,7 +14,7 @@ Finds the people in your photos and keeps an album for each person, on your own 
 
 ## Use
 
-1. Click **Choose a photo folder** (subfolders are included). The first scan takes a while for a big library; you can keep using the app, and **Stop** carries on later from where it stopped.
+1. Click **Choose a photo folder** (subfolders are included), or **Scan a whole drive** to look through all of a drive such as D:, a USB drive, or the Google Drive that Google Drive for Desktop adds to This PC. Windows, program and app folders are skipped. The first scan takes a while for a big library; you can keep using the app, and **Stop** carries on later from where it stopped.
 2. Open **Unnamed faces**. Each group is someone who appears in several photos. Type their name and press **Name all**.
    If a group mixes people, select the faces that don't belong (Ctrl+click) and name or hide just those.
 3. Open **People** and double-click a person to see every photo they're in. Pick **Show photos with: Ana and Ben** to find photos of two people together.

@@ -120,11 +120,37 @@ def test_whole_flow(env):
     assert win.stack.currentWidget() is win.welcome
     shot(win, "1-welcome")
 
-    # add the folder (as the folder picker would) and scan
-    win.lib.add_folder(photos)
-    win.nav.setEnabled(True)
-    win.nav.setCurrentRow(1)
-    win.start_scan()
+    # the drive picker lists drives and hands back the chosen one's root
+    from ghfaces import drives
+    assert isinstance(drives.list_drives(), list)
+    fake = [{"root": "C:/", "name": "Windows", "total": 512 * 2**30, "used": 300 * 2**30, "google": False},
+            {"root": "D:/", "name": "Photos", "total": 2 * 2**40, "used": 1.2 * 2**40, "google": False},
+            {"root": "G:/", "name": "Google Drive", "total": 15 * 2**30, "used": 9 * 2**30, "google": True}]
+    dlg = drives.DrivePicker(win, fake)
+    dlg.list.setCurrentRow(1)
+    assert dlg.chosen() == "D:/"
+    assert "Google Drive" in dlg.list.item(2).text()
+    dlg.show()
+    app.processEvents()
+    out = os.environ.get("SCREENS_DIR")
+    if out:
+        time.sleep(0.3)
+        app.processEvents()
+        dlg.grab().save(str(Path(out) / "8-drive-picker.png"))
+    dlg.close()
+
+    # "Scan a whole drive": pick a drive (our test photos stand in for it) and scan
+    class Picker:
+        Accepted = 1
+        def __init__(self, parent): pass
+        def exec(self): return 1
+        def chosen(self): return str(photos)
+    monkey = main_window.DrivePicker
+    main_window.DrivePicker = Picker
+    try:
+        win.add_drive()
+    finally:
+        main_window.DrivePicker = monkey
     wait(app, lambda: win.job is not None and not win.job.isRunning() and win.act_scan.isEnabled())
     app.processEvents()
     c = win.lib.counts()

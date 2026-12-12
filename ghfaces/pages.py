@@ -57,6 +57,7 @@ class _Stack(QStackedWidget):
 # ====================================================================== welcome
 class WelcomePage(QWidget):
     add_folder = Signal()
+    add_drive = Signal()
 
     def __init__(self):
         super().__init__()
@@ -67,7 +68,7 @@ class WelcomePage(QWidget):
         lay.addWidget(t)
         txt = QLabel(
             "GH Faces finds the people in your photos and keeps an album for each person.\n\n"
-            "1.  Choose the folder where your photos are (subfolders are included).\n"
+            "1.  Choose the folder where your photos are (subfolders are included), or a whole drive.\n"
             "2.  GH Faces looks for faces and groups the ones that look alike.\n"
             "3.  Give each group a name once. New photos of that person are added by themselves.\n\n"
             "Your photos stay exactly where they are. Nothing is moved, copied or uploaded:\n"
@@ -79,9 +80,14 @@ class WelcomePage(QWidget):
         b.setMinimumHeight(44)
         b.setMinimumWidth(260)
         b.clicked.connect(self.add_folder)
+        b2 = QPushButton("Scan a whole drive…")
+        b2.setMinimumHeight(44)
+        b2.setMinimumWidth(200)
+        b2.clicked.connect(self.add_drive)
         row = QHBoxLayout()
         row.addStretch(1)
         row.addWidget(b)
+        row.addWidget(b2)
         row.addStretch(1)
         lay.addSpacing(12)
         lay.addLayout(row)
@@ -611,9 +617,11 @@ class FoldersPage(QWidget):
         b_add.clicked.connect(win.add_folder)
         self.b_remove = QPushButton("Remove from GH Faces")
         self.b_remove.clicked.connect(self._remove)
+        b_drive = QPushButton("Add a whole drive…")
+        b_drive.clicked.connect(win.add_drive)
         b_scan = QPushButton("Scan for new photos")
         b_scan.clicked.connect(win.start_scan)
-        for b in (b_add, self.b_remove, b_scan):
+        for b in (b_add, b_drive, self.b_remove, b_scan):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)

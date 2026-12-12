@@ -17,8 +17,12 @@ from . import cluster, config
 from .db import Library
 
 Progress = Callable[[str, int, int], None]   # (message, done, total)
+# Folders that hold Windows, programs and app files rather than people's photos.
+# They matter most when a whole drive such as C: is scanned.
 SKIP_DIR_NAMES = {"$recycle.bin", "system volume information", "appdata", "node_modules",
-                  "windows", "program files", "program files (x86)", "programdata"}
+                  "windows", "windows.old", "program files", "program files (x86)", "programdata",
+                  "perflogs", "recovery", "msocache", "config.msi", "boot", "site-packages",
+                  "steamapps", "__pycache__"}
 
 
 class Stopped(Exception):
