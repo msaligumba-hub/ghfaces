@@ -1,0 +1,107 @@
+name: Test and build installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest==8.3.4 pyinstaller==6.11.1
+
+      - name: Get the face models (checked against their known fingerprints)
+        run: python tools/get_models.py
+
+      - name: Get test photos of real faces (from OpenCV's test data)
+        shell: pwsh
+        run: |
+          $base = "https://raw.githubusercontent.com/opencv/opencv_extra/4.x/testdata/cv/dnn_face/recognition"
+          New-Item -ItemType Directory -Force tests\faces | Out-Null
+          foreach ($f in "Aaron_Tippin_0001.jpg","Alvaro_Uribe_0028.jpg","Alvaro_Uribe_0029.jpg","Jose_Luis_Rodriguez_Zapatero_0001.jpg") {
+            Invoke-WebRequest "$base/$f" -OutFile "tests\faces\$f"
+          }
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+
+      - name: Build the app
+        run: pyinstaller --noconfirm ghfaces.spec
+
+      - name: Check the built app finds and recognises faces
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\GH Faces\GH Faces.exe" -ArgumentList "--selftest","tests\faces\Alvaro_Uribe_0028.jpg","selftest.json" -Wait -PassThru
+          Get-Content selftest.json -Raw | Out-String | Select-Object -First 1 | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          $j = Get-Content selftest.json -Raw | ConvertFrom-Json
+          if ($p.ExitCode -ne 0 -or -not $j.ok -or $j.faces -lt 1) { Write-Error "self-test failed"; exit 1 }
+
+      - name: Read version
+        id: v
+        shell: pwsh
+        run: |
+          $j = Get-Content version.json -Raw | ConvertFrom-Json
+          "version=$($j.version)" >> $env:GITHUB_OUTPUT
+          Set-Content -Path release_notes.md -Value "$($j.notes)`n`n**Windows:** download GHFaces-Setup-$($j.version).exe below and run it."
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+
+      - name: Build Setup.exe
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=${{ steps.v.outputs.version }}" installer\GHFaces.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Try the installer silently, then the installed app
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.version }}"
+          $p = Start-Process -FilePath "dist\GHFaces-Setup-$v.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "installer failed ($($p.ExitCode))"; exit 1 }
+          Get-Process "GH Faces" -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = "$env:LOCALAPPDATA\Programs\GH Faces\GH Faces.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--selftest","tests\faces\Aaron_Tippin_0001.jpg","installed.json" -Wait -PassThru
+          $j = Get-Content installed.json -Raw | ConvertFrom-Json
+          if ($p.ExitCode -ne 0 -or -not $j.ok -or $j.faces -lt 1) { Write-Error "installed app self-test failed"; exit 1 }
+          "Installed app found $($j.faces) face(s)."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GHFaces-Setup
+          path: dist/GHFaces-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Publish a release when version.json has a new version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.v.outputs.version }}"
+          $f = "dist\GHFaces-Setup-$v.exe"
+          gh release view "v$v" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            "Release v$v already exists; not changing it. Raise the version in version.json to publish a new one."
+            exit 0
+          }
+          gh release create "v$v" $f --title "GH Faces $v" --notes-file release_notes.md --target $env:GITHUB_SHA --latest
+          exit $LASTEXITCODE

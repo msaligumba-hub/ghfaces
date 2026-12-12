@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+models/*.onnx
+build/
+dist/
+.venv/
+.pytest_cache/
+screens/
+.ruff_cache/

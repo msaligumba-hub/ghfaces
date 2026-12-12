@@ -1,0 +1,4 @@
+GH Faces includes:
+- YuNet face detection model (face_detection_yunet_2023mar.onnx), (c) 2020 Shiqi Yu, MIT licence. https://github.com/opencv/opencv_zoo
+- SFace face recognition model (face_recognition_sface_2021dec.onnx), Apache License 2.0. https://github.com/opencv/opencv_zoo
+- OpenCV (Apache 2.0), Qt for Python / PySide6 (LGPLv3), NumPy (BSD), Pillow (MIT-CMU), pillow-heif (BSD-3, libheif LGPLv3).
