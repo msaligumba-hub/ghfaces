@@ -212,8 +212,11 @@ def regroup(lib: Library, progress: Progress | None = None) -> dict:
 
 
 def full_scan(lib: Library, engine_factory, stop: threading.Event, progress: Progress) -> dict:
+    """Find new photos, find their faces, and put the faces of people you
+    named into their albums. "added_to" lists the albums that gained photos."""
+    before = lib.album_photos()
     progress("Looking for new photos…", 0, 0)
     found = find_new_photos(lib, stop, progress)
     res = scan_pending(lib, engine_factory, stop, progress)
     grp = regroup(lib, progress)
-    return {**found, **res, **grp}
+    return {**found, **res, **grp, "added_to": lib.added_to_albums(before)}

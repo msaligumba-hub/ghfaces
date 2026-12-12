@@ -97,8 +97,10 @@ def test_scan_groups_and_naming(lib, tmp_path):
 
     # a new photo of Ana goes straight into her album
     make_photos(photos, ["ana_99.png", "dan_0.png"])
-    run(lib)
+    res = run(lib)
     assert len(lib.photos_of([ana])) == 10
+    assert res["added_to"] == [("Ana", 1)]      # what the scan put in which album
+    assert run(lib)["added_to"] == []           # nothing new, nothing reported
     assert lib.person(ana)["name"] == "Ana"
 
     # name Ben by typing "ben " (spacing and case are forgiven) and find photos of both

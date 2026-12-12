@@ -71,7 +71,9 @@ def ensure_dirs() -> None:
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
 
 
-_DEFAULTS = {"check_updates": True, "window": None}
+AUTO_SCAN_EVERY_MIN = 60   # while GH Faces is open, look for new photos this often
+
+_DEFAULTS = {"check_updates": True, "auto_scan": True, "window": None}
 
 
 def load_settings() -> dict:

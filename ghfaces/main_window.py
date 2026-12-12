@@ -10,7 +10,8 @@ from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QProgressDialog,
-                               QPushButton, QSizePolicy, QStackedWidget, QStyle, QToolBar, QWidget)
+                               QPushButton, QSizePolicy, QStackedWidget, QStyle, QToolBar, QVBoxLayout,
+                               QWidget)
 
 from . import config, engine, scanner, updater
 from .db import Library
@@ -33,19 +34,24 @@ class Job(QThread):
 
     def run(self):
         lib = Library(config.DB_FILE)
+        self.before = lib.album_photos()
         try:
             report = lambda msg, done, total: self.progress.emit(msg, done, total)  # noqa: E731
             if self.kind == "scan":
                 res = scanner.full_scan(lib, engine.FaceEngine, self.stop, report)
             else:
+                before = lib.album_photos()
                 res = scanner.regroup(lib, report)
+                res["added_to"] = lib.added_to_albums(before)
             self.finished_ok.emit(self.kind, res)
         except scanner.Stopped:
+            res = {"stopped": True}
             try:
                 scanner.regroup(lib)
+                res["added_to"] = lib.added_to_albums(self.before)
             except Exception:
                 pass
-            self.finished_ok.emit(self.kind, {"stopped": True})
+            self.finished_ok.emit(self.kind, res)
         except Exception as e:
             self.failed.emit(self.kind, f"{e}\n\n{traceback.format_exc()}")
         finally:
@@ -117,6 +123,11 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_add)
         m.addAction(self.act_drive)
         m.addAction(self.act_scan)
+        self.act_auto_scan = QAction("Scan for new photos automatically", self, checkable=True)
+        self.act_auto_scan.setToolTip("When GH Faces opens and every hour while it's open")
+        self.act_auto_scan.setChecked(bool(self.settings.get("auto_scan", True)))
+        self.act_auto_scan.toggled.connect(self._toggle_auto_scan)
+        m.addAction(self.act_auto_scan)
         m.addSeparator()
         m.addAction("Open the GH Faces data folder", lambda: open_file(str(config.DATA_DIR)))
         m.addSeparator()
@@ -146,8 +157,30 @@ class MainWindow(QMainWindow):
             self.nav.addItem(QListWidgetItem(st.standardIcon(icon_kind), text))
         self.nav.currentRowChanged.connect(self._nav)
         lay.addWidget(self.nav)
+        right = QWidget()
+        rlay = QVBoxLayout(right)
+        rlay.setContentsMargins(0, 0, 0, 0)
+        rlay.setSpacing(0)
+        self.banner = QWidget()
+        self.banner.setObjectName("banner")
+        self.banner.setStyleSheet("#banner { background: #e3f4ec; border-bottom: 1px solid #b7dfcb; }"
+                                  "#banner QLabel { color: #14563f; font-size: 13px; }")
+        blay = QHBoxLayout(self.banner)
+        blay.setContentsMargins(14, 8, 8, 8)
+        self.banner_text = QLabel("")
+        self.banner_text.setWordWrap(True)
+        blay.addWidget(self.banner_text, 1)
+        b_close = QPushButton("✕")
+        b_close.setFlat(True)
+        b_close.setFixedWidth(28)
+        b_close.setToolTip("Hide this message")
+        b_close.clicked.connect(lambda: self.banner.setVisible(False))
+        blay.addWidget(b_close)
+        self.banner.setVisible(False)
+        rlay.addWidget(self.banner)
         self.stack = QStackedWidget()
-        lay.addWidget(self.stack, 1)
+        rlay.addWidget(self.stack, 1)
+        lay.addWidget(right, 1)
         self.setCentralWidget(body)
 
         self.welcome = WelcomePage()
@@ -190,6 +223,13 @@ class MainWindow(QMainWindow):
         else:
             self.nav.setCurrentRow(0 if self.lib.counts()["people"] else 1)
             self.status(self._summary())
+        # look for new photos when GH Faces opens, and every hour while it stays open
+        self.scan_timer = QTimer(self)
+        self.scan_timer.setInterval(config.AUTO_SCAN_EVERY_MIN * 60 * 1000)
+        self.scan_timer.timeout.connect(self._auto_scan)
+        self.scan_timer.start()
+        QTimer.singleShot(1500, self._auto_scan)
+
         # look for a new version when GH Faces opens, and every few hours while it stays open
         self._uc: UpdateCheck | None = None
         self.update_timer = QTimer(self)
@@ -316,19 +356,36 @@ class MainWindow(QMainWindow):
             if done and done % 200 == 0 and self.stack.currentWidget() is self.folders:
                 self.folders.refresh()
 
+    def _show_added(self, added: list[tuple[str, int]], after_scan: bool) -> None:
+        if not added:
+            return
+        def one(name, n):
+            return f"{name} ({n:,} photo{'s' if n != 1 else ''})"
+        names = ", ".join(one(n, c) for n, c in added[:6])
+        if len(added) > 6:
+            names += f" and {len(added) - 6} more people"
+        lead = "New photos added to albums" if after_scan else "Found more photos of the people you named"
+        self.banner_text.setText(f"<b>{lead}:</b> {names}. Your photo files stayed where they are.")
+        self.banner.setVisible(True)
+
     def _job_done(self, kind: str, res: dict) -> None:
         self._job_ui_off()
+        self._show_added(res.get("added_to") or [], kind == "scan")
         if kind == "scan":
             if res.get("stopped"):
                 self.status("Scan stopped. Press “Scan for new photos” to carry on where it stopped.")
             else:
-                parts = [f"Scan finished: {res.get('scanned', 0):,} photos checked, {res.get('faces', 0):,} faces found"]
-                if res.get("auto"):
-                    parts.append(f"{res['auto']:,} faces matched to people you named")
+                def n(k, one, many):
+                    v = int(res.get(k, 0) or 0)
+                    return f"{v:,} {one if v == 1 else many}"
+                parts = [f"Scan finished: {n('scanned', 'photo', 'photos')} checked, {n('faces', 'face', 'faces')} found"]
+                added = sum(c for _n, c in res.get("added_to") or [])
+                if added:
+                    parts.append(f"{added:,} photo{'s' if added != 1 else ''} added to albums")
                 if res.get("errors"):
-                    parts.append(f"{res['errors']:,} files couldn't be opened")
+                    parts.append(f"{n('errors', 'file', 'files')} couldn't be opened")
                 self.status(". ".join(parts) + ".")
-                if res.get("missing_folders"):
+                if res.get("missing_folders") and not getattr(self.job, "auto", False):
                     QMessageBox.information(self, "Folder not found",
                                             "These folders couldn't be found, so they were skipped. If one is on a "
                                             "USB drive, plug it in and scan again:\n\n" + "\n".join(res["missing_folders"]))
@@ -426,6 +483,19 @@ class MainWindow(QMainWindow):
     def _toggle_updates(self, on: bool) -> None:
         self.settings["check_updates"] = on
         config.save_settings(self.settings)
+
+    def _toggle_auto_scan(self, on: bool) -> None:
+        self.settings["auto_scan"] = on
+        config.save_settings(self.settings)
+
+    def _auto_scan(self) -> None:
+        """A quiet scan: only when it's switched on, there are folders, and nothing else is running."""
+        if not self.settings.get("auto_scan", True) or not self.lib.folders() or not engine.models_ready():
+            return
+        if self.job and self.job.isRunning():
+            return
+        self._start_job("scan")
+        self.job.auto = True
 
     def _auto_check(self) -> None:
         if self.settings.get("check_updates", True):

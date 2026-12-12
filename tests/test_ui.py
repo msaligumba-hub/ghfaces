@@ -80,7 +80,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "FaceEngine", FakeEngine)
     monkeypatch.setattr(engine, "models_ready", lambda: True)
     config.ensure_dirs()
-    config.save_settings({"check_updates": False})
+    config.save_settings({"check_updates": False, "auto_scan": False})
     photos = tmp_path / "My Pictures"
     (photos / "Family").mkdir(parents=True)
     (photos / "Church").mkdir(parents=True)
@@ -203,6 +203,8 @@ def test_whole_flow(env):
     win.person.with_box.setCurrentIndex(0)
     app.processEvents()
     assert win.person.photo_model.rowCount() == 11
+    assert win.banner.isVisible() and "Ana (1 photo)" in win.banner_text.text()
+    shot(win, "11-added-banner")
 
     # fix a wrong face: "Not Ana"
     win.person.tabs.setCurrentIndex(1)

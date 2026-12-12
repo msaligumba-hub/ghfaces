@@ -176,6 +176,22 @@ class Library:
             "hidden": c("SELECT COUNT(*) FROM faces WHERE state='hidden'").fetchone()[0],
         }
 
+    def album_photos(self) -> dict[int, set[int]]:
+        """For each named person, the photos in their album."""
+        out: dict[int, set[int]] = {}
+        for pid, ph in self.con.execute(
+                "SELECT DISTINCT person_id, photo_id FROM faces "
+                "WHERE person_id IS NOT NULL AND state IN ('auto','confirmed')"):
+            out.setdefault(pid, set()).add(ph)
+        return out
+
+    def added_to_albums(self, before: dict[int, set[int]]) -> list[tuple[str, int]]:
+        """(name, number of photos) for albums that gained photos since `before`, most first."""
+        after = self.album_photos()
+        names = {r[0]: r[1] for r in self.con.execute("SELECT id, name FROM people")}
+        gained = [(names[pid], len(ph - before.get(pid, set()))) for pid, ph in after.items() if pid in names]
+        return sorted([g for g in gained if g[1] > 0], key=lambda g: (-g[1], g[0].lower()))
+
     # ------------------------------------------------------------ people
     def people(self, search: str = "") -> list[sqlite3.Row]:
         q = ("SELECT p.id, p.name, p.cover_face_id, "
